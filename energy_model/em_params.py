@@ -35,6 +35,8 @@ def set_params():
         "beta_h_d": 0.95,  # efficiency for heat discharge
         "R_e0": 150,  # Initial electricity storage level
         "R_h0": 100,  # Initial heat storage level
+        "replacement_cost": 10,  # Cost per MWh throughput
+        "cycle_life": 5000,  # Total cycles before replacement
     }
 
     cost_params = {
@@ -44,6 +46,10 @@ def set_params():
     }
     foundry_params = {
         "delta_eh": 0.8,  # Efficiency factor for electricity-to-heat conversion at the foundry
+    }
+
+    urban_params = {
+        "boiler_efficiency": 0.9,  # Efficiency of the gas boiler
     }
 
     forecasting_params = {
@@ -60,5 +66,6 @@ def set_params():
         "cost": cost_params,
         "foundry": foundry_params,
         "forecasting": forecasting_params,
+        "urban": urban_params,
     }
     return params
