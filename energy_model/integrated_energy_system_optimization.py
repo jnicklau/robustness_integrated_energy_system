@@ -29,13 +29,26 @@ from energy_model.em_problem_init import init_variables
 
 warnings.simplefilter(action="ignore", category=FutureWarning)
 
+# ===============================================
+# MLflow Configuration
+USE_MLFLOW = False 
 
 # ===============================================
 
 if __name__ == "__main__":
-    # Add this near the top, after imports
-    mlflow.set_tracking_uri("http://127.0.0.1:5000")
-    mlflow.set_experiment("Energy_System_Optimization")
+    # Initialize MLflow if enabled
+    
+    if USE_MLFLOW:
+        try:
+            mlflow.set_tracking_uri("http://127.0.0.1:5000")
+            # in cmd "mlflow ui --workers 1"
+            mlflow.set_experiment("Energy_System_Optimization")
+            print("✓ MLflow tracking enabled")
+        except Exception as e:
+            print(f"⚠ MLflow not available (continuing without tracking): {e}")
+            USE_MLFLOW = False
+    else:
+        print("MLflow tracking disabled by USE_MLFLOW flag")
 
     tic = time.time()
 
@@ -105,11 +118,12 @@ if __name__ == "__main__":
             with mlflow.start_run(run_name=f"alpha_{al}_N_scen_{params['optimization']['N_scenarios']}_N_t_c_{n_t}_N_t_p_{params['optimization']['N_t_prediction']}"):
 
                 # Log parameters
-                mlflow.log_param("alpha", al)
-                mlflow.log_param("n_scenarios", params['optimization']['N_scenarios'])
-                mlflow.log_param("n_forecast_horizon", params['optimization']['N_t_prediction'])
-                mlflow.log_param("n_shared_steps", params['optimization']['N_t_control'])
-                mlflow.log_param("calculation_method", params['optimization']['calc_method'])
+                if USE_MLFLOW:
+                    mlflow.log_param("alpha", al)
+                    mlflow.log_param("n_scenarios", params['optimization']['N_scenarios'])
+                    mlflow.log_param("n_forecast_horizon", params['optimization']['N_t_prediction'])
+                    mlflow.log_param("n_shared_steps", params['optimization']['N_t_control'])
+                    mlflow.log_param("calculation_method", params['optimization']['calc_method'])
                 print(
                     f"\n-----Joint opt with {params['optimization']['calc_method']}: "
                     f"{params['optimization']['alpha']} security, "
@@ -155,15 +169,16 @@ if __name__ == "__main__":
                 U_opt, problem = solve_problem(U_joint, constraints, joint_cost)
 
                 # Log results/metrics
-                mlflow.log_metric("optimal_cost", problem.value)
-                mlflow.log_metric("solve_time", problem.solver_stats.solve_time)
-                mlflow.log_metric("num_constraints", len(constraints))
-                mlflow.log_metric("num_variables", U_joint.size)
-                # # Log optimal decision variables as artifacts
-                # if U_opt is not None:
-                #     np.save("U_optimal.npy", U_opt)
-                #     mlflow.log_artifact("U_optimal.npy")
-                # print(f"MLflow run logged with ID: {mlflow.active_run().info.run_id}")
+                if USE_MLFLOW:
+                    mlflow.log_metric("optimal_cost", problem.value)
+                    mlflow.log_metric("solve_time", problem.solver_stats.solve_time)
+                    mlflow.log_metric("num_constraints", len(constraints))
+                    mlflow.log_metric("num_variables", U_joint.size)
+                    # # Log optimal decision variables as artifacts
+                    # if U_opt is not None:
+                    #     np.save("U_optimal.npy", U_opt)
+                    #     mlflow.log_artifact("U_optimal.npy")
+                    # print(f"MLflow run logged with ID: {mlflow.active_run().info.run_id}")
 
 
                 record_joint_results(
