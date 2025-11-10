@@ -5,9 +5,9 @@ Matches the original CVXPY model structure with no hydrogen components
 import casadi as ca
 import numpy as np
 
-# Step 3: Adapt costs for CasADi (update em_costs.py)
-# Step 4: Adapt constraints for CasADi (update em_constraints.py)
-# Step 5: Build MPC controller (em_mpc_casadi.py)
+# Step 3: Adapt costs for CasADi (update em_costs.py) --DONE
+# Step 4: Adapt constraints for CasADi (update em_constraints.py) --DONE
+# Step 5: Build MPC controller (em_mpc_casadi.py) 
 # Step 6: Create simulation loop (em_mpc_simulation.py)
 # Step 7: Test and compare with CVXPY version
 

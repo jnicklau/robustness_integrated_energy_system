@@ -31,7 +31,7 @@ warnings.simplefilter(action="ignore", category=FutureWarning)
 
 # ===============================================
 # MLflow Configuration
-USE_MLFLOW = True 
+USE_MLFLOW = False 
 
 # ===============================================
 
