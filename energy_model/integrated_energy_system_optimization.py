@@ -59,7 +59,9 @@ if __name__ == "__main__":
         sigmas=pd.DataFrame(data=params["forecasting"]).loc["std"],
     )
     # Sample N_t_prediction values from each distribution to form the forecasts
-    E_wind, D_eu, D_f, D_h, P_e_g, P_h_g = get_forecast_df(distributions, params)
+    E_wind, D_eu, D_f, D_h, P_e_g, P_h_g = get_forecast_df(
+        distributions, params
+        )
 
     # ============== Bookkeeping setup =========
     my_n_t_control_max = min(

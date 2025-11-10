@@ -9,7 +9,7 @@ def set_params():
         "N_t_prediction": 10,  # Prediction horizon (timesteps)
         "N_t_control_min": 1,  # Minimum control horizon (timesteps)
         "N_t_control_max": 3,  # Control horizon (timesteps)
-        "calc_method": "cvar",  # "big_M" or "joint_strict_first", "cvar"
+        "calc_method": "bigM",  # "big_M" or "joint_strict_first", "cvar"
         "alpha_min": 0.7,  # Minimum alpha value for the range
         "n_elec_x": 10,  # electricity decision variables per timestep
         "n_heat_x": 4,  # heat decision variables per timestep
