@@ -156,20 +156,24 @@ def create_dummy_ts_normal_forecast_distributions(
         distributions_all.append(distributions)
     return distributions
 
-def create_AR_ts(order: int = 1,
-                 corr_value_max: float = 0.8) -> pd.Series:
-    n = 100
+def create_AR_ts(
+        order: int = 1,
+        corr_value_max: float = 0.8,
+        n:int = 100,
+        ) -> pd.Series:
     x = np.zeros(n)
     for t in range(1, n):
         for p in range(1, order + 1):
             if t - p >= 0:
                 x[t] += np.random.uniform(0, corr_value_max) * x[t - p]
         x[t] += np.random.normal(0, 1)
+    print(f"Created AR time series of order {order} with max correlation value {corr_value_max}")
+    print(x)
     return pd.Series(x, name="AR_ts")
 
 if __name__ == "__main__":
     print("hoi")
-
-    ts_ar = create_AR_ts(order=3, corr_value_max=0.5)
-    ts_ar.plot(title="AR(3) time series")
+    order = 5
+    ts_ar = create_AR_ts(order=order, corr_value_max=0.9,n=20)
+    ts_ar.plot(title=f"AR({order}) time series")
     plt.show()

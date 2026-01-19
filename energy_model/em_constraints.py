@@ -535,6 +535,7 @@ def build_constraints(
     elif type == "sampled_chance_constraints":
         raise NotImplementedError("Sampled chance constraints not implemented")
     else:
+        print("Unknown constraint type:", type)
         raise NotImplementedError("Unknown constraint type")
 
     if verbose:

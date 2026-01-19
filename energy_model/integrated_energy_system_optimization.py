@@ -115,85 +115,86 @@ if __name__ == "__main__":
         for al in alpha_range:
             params["optimization"]["N_t_control"] = n_t
             params["optimization"]["alpha"] = al
-            with mlflow.start_run(run_name=f"alpha_{al}_N_scen_{params['optimization']['N_scenarios']}_N_t_c_{n_t}_N_t_p_{params['optimization']['N_t_prediction']}"):
+            # Start MLflow run if enabled
+            if USE_MLFLOW:
+                mlflow.start_run(
+                    run_name=f"alpha_{al}_N_scen_{params['optimization']['N_scenarios']}_N_t_c_{n_t}_N_t_p_{params['optimization']['N_t_prediction']}")
+            
+                mlflow.log_param("alpha", al)
+                mlflow.log_param("n_scenarios", params['optimization']['N_scenarios'])
+                mlflow.log_param("n_forecast_horizon", params['optimization']['N_t_prediction'])
+                mlflow.log_param("n_shared_steps", params['optimization']['N_t_control'])
+                mlflow.log_param("calculation_method", params['optimization']['calc_method'])
+            print(
+                f"\n-----Joint opt with {params['optimization']['calc_method']}: "
+                f"{params['optimization']['alpha']} security, "
+                f"{params['optimization']['N_scenarios']} scenarios, "
+                f"{params['optimization']['N_t_prediction']} timesteps, first "
+                f"{params['optimization']['N_t_control']} steps shared."
+            )
 
-                # Log parameters
-                if USE_MLFLOW:
-                    mlflow.log_param("alpha", al)
-                    mlflow.log_param("n_scenarios", params['optimization']['N_scenarios'])
-                    mlflow.log_param("n_forecast_horizon", params['optimization']['N_t_prediction'])
-                    mlflow.log_param("n_shared_steps", params['optimization']['N_t_control'])
-                    mlflow.log_param("calculation_method", params['optimization']['calc_method'])
-                print(
-                    f"\n-----Joint opt with {params['optimization']['calc_method']}: "
-                    f"{params['optimization']['alpha']} security, "
-                    f"{params['optimization']['N_scenarios']} scenarios, "
-                    f"{params['optimization']['N_t_prediction']} timesteps, first "
-                    f"{params['optimization']['N_t_control']} steps shared."
+            # set up a single joint U
+            U_joint, var_indices = init_variables(params)
+
+            constraints = []
+            joint_cost = 0
+            for s in range(params["optimization"]["N_scenarios"]):
+                # Sample N_t_prediction values from each distribution to form the forecasts
+                Pe_g, Ph_g = (
+                    P_e_g[f"scenario_{s}"],
+                    P_h_g[f"scenario_{s}"],
                 )
 
-                # set up a single joint U
-                U_joint, var_indices = init_variables(params)
-
-                constraints = []
-                joint_cost = 0
-                for s in range(params["optimization"]["N_scenarios"]):
-                    # Sample N_t_prediction values from each distribution to form the forecasts
-                    Pe_g, Ph_g = (
-                        P_e_g[f"scenario_{s}"],
-                        P_h_g[f"scenario_{s}"],
-                    )
-
-                    # Compute cost
-                    cost = compute_cost(
-                        U_joint[:, :, s],
-                        var_indices,
-                        Pe_g,
-                        Ph_g,
-                        params,
-                    )
-                    joint_cost += cp.sum(cost)
-
-                constraints = build_constraints(
-                    U_joint,
-                    E_wind,
-                    D_eu,
-                    D_f,
-                    D_h,
-                    var_indices,
-                    params,
-                    verbose=False,
-                )
-
-                solve_problem_counter += 1
-                U_opt, problem = solve_problem(U_joint, constraints, joint_cost)
-
-                # Log results/metrics
-                if USE_MLFLOW:
-                    mlflow.log_metric("optimal_cost", problem.value)
-                    mlflow.log_metric("solve_time", problem.solver_stats.solve_time)
-                    mlflow.log_metric("num_constraints", len(constraints))
-                    mlflow.log_metric("num_variables", U_joint.size)
-                    # # Log optimal decision variables as artifacts
-                    # if U_opt is not None:
-                    #     np.save("U_optimal.npy", U_opt)
-                    #     mlflow.log_artifact("U_optimal.npy")
-                    # print(f"MLflow run logged with ID: {mlflow.active_run().info.run_id}")
-
-
-                record_joint_results(
-                    U_opt,
-                    problem,
-                    scenario_U_results_joint,
-                    scenario_cost_results_joint,
-                    scenario_comp_time_results_joint,
+                # Compute cost
+                cost = compute_cost(
+                    U_joint[:, :, s],
                     var_indices,
                     Pe_g,
                     Ph_g,
                     params,
                 )
+                joint_cost += cp.sum(cost)
 
-                print("-----Joint optimization complete-----")
+            constraints = build_constraints(
+                U_joint,
+                E_wind,
+                D_eu,
+                D_f,
+                D_h,
+                var_indices,
+                params,
+                verbose=False,
+            )
+
+            solve_problem_counter += 1
+            U_opt, problem = solve_problem(U_joint, constraints, joint_cost)
+
+            # Log results/metrics
+            if USE_MLFLOW:
+                mlflow.log_metric("optimal_cost", problem.value)
+                mlflow.log_metric("solve_time", problem.solver_stats.solve_time)
+                mlflow.log_metric("num_constraints", len(constraints))
+                mlflow.log_metric("num_variables", U_joint.size)
+                # # Log optimal decision variables as artifacts
+                # if U_opt is not None:
+                #     np.save("U_optimal.npy", U_opt)
+                #     mlflow.log_artifact("U_optimal.npy")
+                # print(f"MLflow run logged with ID: {mlflow.active_run().info.run_id}")
+
+
+            record_joint_results(
+                U_opt,
+                problem,
+                scenario_U_results_joint,
+                scenario_cost_results_joint,
+                scenario_comp_time_results_joint,
+                var_indices,
+                Pe_g,
+                Ph_g,
+                params,
+            )
+
+            print("-----Joint optimization complete-----")
 
     print("\nAll optimizations complete")
     print(scenario_cost_results_joint)
