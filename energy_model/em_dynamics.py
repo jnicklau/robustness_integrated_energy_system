@@ -5,9 +5,11 @@ Matches the original CVXPY model structure with no hydrogen components
 import casadi as ca
 import numpy as np
 
+# Step 1: Adapt em_dynamics.py to CasADi --DONE
+# Step 2: Adapt variable initialization for CasADi (update em_problem_init.py) --DONE
 # Step 3: Adapt costs for CasADi (update em_costs.py) --DONE
 # Step 4: Adapt constraints for CasADi (update em_constraints.py) --DONE
-# Step 5: Build MPC controller (em_mpc_casadi.py) 
+# Step 5: Build MPC controller (em_mpc_casadi.py) --DONE
 # Step 6: Create simulation loop (em_mpc_simulation.py)
 # Step 7: Test and compare with CVXPY version
 
@@ -45,7 +47,7 @@ class EnergySystemDynamics:
     def get_state_dim(self):
         """
         State vector dimension
-        States: [battery_soc, thermal_storage_level]
+        States: [battery_level, thermal_storage_level] (both in kWh)
         """
         return 2
     
@@ -56,13 +58,15 @@ class EnergySystemDynamics:
         """
         return 14
     
-    def continuous_dynamics(self, x: np.ndarray, u: np.ndarray, disturbances: dict) -> np.ndarray:
+    def continuous_dynamics(
+            self, x: np.ndarray, u: np.ndarray, disturbances: dict
+            ) -> np.ndarray:
         """
         Continuous-time dynamics: dx/dt = f(x, u, d)
         
         Args:
             x: State vector [2x1]
-                x[0]: Battery SOC (0-1)
+                x[0]: Battery level (kWh)
                 x[1]: Thermal storage level (kWh)
             u: Control vector [14x1] - matches var_idx structure
                 u[0]: e_wu - electricity: wind to urban
@@ -89,7 +93,6 @@ class EnergySystemDynamics:
             dx_dt: State derivative [2x1]
         """
         # Unpack states
-        soc = x[0]
         thermal_level = x[1]
         
         # Unpack controls using var_idx
@@ -101,49 +104,48 @@ class EnergySystemDynamics:
         
         h_ru = u[self.var_idx["h_ru"]]    # thermal storage to urban (discharge)
         h_fr = u[self.var_idx["h_fr"]]    # foundry waste heat to storage (charge)
-        
-        # System parameters
-        batt_capacity = getattr(self.params, 'battery_capacity', 100.0)  # kWh
-        eta_charge = getattr(self.params, 'battery_efficiency_charge', 0.95)
-        eta_discharge = getattr(self.params, 'battery_efficiency_discharge', 0.90)
-        
-        thermal_capacity = getattr(self.params, 'thermal_capacity', 100.0)  # kWh
-        thermal_loss_rate = getattr(self.params, 'thermal_loss_rate', 0.02)  # per hour
-        
-        # === Battery SOC Dynamics ===
+
+        # === Battery Dynamics ===
         # Charging: wind to battery + grid to battery (with efficiency)
-        battery_charge_power = eta_charge * (e_wr + e_gr)
+        battery_charge_power = self.params['battery']["beta_e_c"] * (e_wr + e_gr)
         
         # Discharging: battery to urban + battery to foundry + battery to grid (with efficiency loss)
-        battery_discharge_power = (e_ru + e_rf + e_rg) / eta_discharge
+        battery_discharge_power = (e_ru + e_rf + e_rg) / self.params['battery']["beta_e_d"]
         
         # Net change in stored energy
         battery_net_power = battery_charge_power - battery_discharge_power
-        d_soc = battery_net_power / batt_capacity
+        d_battery_level = battery_net_power 
         
         # === Thermal Storage Dynamics ===
         # Charging: waste heat from foundry
-        thermal_charge_power = h_fr  # Foundry waste heat recovery
+        thermal_charge_power = h_fr * self.params['battery']["beta_h_c"]
         
         # Discharging: thermal storage to urban heat demand
-        thermal_discharge_power = h_ru
+        thermal_discharge_power = h_ru 
         
         # Losses: standing thermal losses
-        thermal_losses = thermal_loss_rate * thermal_level
+        thermal_losses = self.params['battery']["thermal_loss_rate"] * thermal_level
         
         # Net change in thermal storage
         d_thermal = thermal_charge_power - thermal_discharge_power - thermal_losses
         
-        return ca.vertcat(d_soc, d_thermal)
+        return ca.vertcat(d_battery_level, d_thermal)
 
-    def discrete_dynamics(self, x: np.ndarray, u: np.ndarray, disturbances: dict, dt: float, verbose: bool = False) -> np.ndarray:
+    def discrete_dynamics(
+            self, 
+            x: np.ndarray, 
+            u: np.ndarray, 
+            disturbances: dict = None, 
+            dt:float=1.0, 
+            verbose: bool = False
+            ) -> np.ndarray:
         """
         Discrete-time dynamics: x[k+1] = f_d(x[k], u[k])
         
         Uses forward Euler integration (can upgrade to RK4 if needed)
         
         Args:
-            x: Current state [2x1] - [battery_soc, thermal_level]
+            x: Current state [2x1] - [battery_level, thermal_level]
             u: Current control [14x1] - decision variables
             disturbances: Current disturbances
             dt: Time step (hours)
@@ -158,19 +160,16 @@ class EnergySystemDynamics:
         dx_dt = self.continuous_dynamics(x, u, disturbances)
         x_next = x + dt * dx_dt
         
-        # TODO: Add SOC bounds constraints - prevent battery SOC from going negative or above max capacity
-        # Need to add clipping: x_next[0] = np.clip(x_next[0], soc_min, soc_max)
-        
-        # TODO: Add thermal storage bounds constraints - prevent thermal storage from going negative or above thermal_capacity  
-        # Need to add clipping: x_next[1] = np.clip(x_next[1], 0, thermal_capacity)
+        # Note: Bounds are enforced by MPC constraints, not here
+        # np.clip doesn't work with CasADi symbolic expressions
         
         return x_next
     
     def get_initial_state(self):
         """Return reasonable initial state"""
         return np.array([
-            0.5,   # 50% battery SOC
-            50.0,  # 50 kWh thermal storage (or 50% of capacity)
+            self.params["battery"]["R_e0"],   
+            self.params["battery"]["R_h0"],   
         ])
     
     def get_var_indices(self):
@@ -178,88 +177,4 @@ class EnergySystemDynamics:
         return self.var_idx.copy()
     
 if __name__ == "__main__":
-    import matplotlib.pyplot as plt
-
-    # Dummy parameters for testing
-    class Params:
-        def __init__(self):
-            self.battery_capacity = 100.0
-            self.battery_efficiency_charge = 0.95
-            self.battery_efficiency_discharge = 0.90
-            self.thermal_capacity = 100.0
-            self.thermal_loss_rate = 0.05
-
-    params = Params()
-    model = EnergySystemDynamics(params)
-
-    # Simulation settings
-    dt = 0.5  # Time step in hours
-    T = 10   # Total simulation time in hours
-    N = int(T / dt)
-    t_vals = [i * dt for i in range(N + 1)]
-
-    # Initial state: [battery_soc, thermal_level]
-    x = model.get_initial_state()
-    state_history = [x]
-
-    # Control vector: 14 decision variables (matching var_idx)
-    control = np.zeros(14, dtype=float)
-    # Set some test values
-    control[model.var_idx["e_wr"]] = 5.0   # Wind to battery (charge)
-    control[model.var_idx["e_ru"]] = 3.0   # Battery to urban (discharge)
-    control[model.var_idx["h_fr"]] = 2.0   # Foundry waste heat to storage
-    control[model.var_idx["h_ru"]] = 1.5   # Thermal storage to urban
-    
-    disturbances = {
-        "E_wind": 10.0,  # Wind available
-        "D_eu": 8.0,     # Urban electrical demand 
-        "D_f": 15.0,     # Foundry electrical demand
-        "D_h": 5.0       # Urban thermal demand
-    }
-    control_history = []
-
-    print("Testing dynamics with NO hydrogen components...")
-    print("Variable indices:", model.get_var_indices())
-
-    for step in range(N):
-        print(f"\n__ Time step {step} __")
-        print("Current state:", x)
-        print("Active controls:", {k: control[v] for k, v in model.var_idx.items() if control[v] != 0})
-        
-        # Slightly vary controls over time
-        control[model.var_idx["e_wr"]] = 5.0 + 2*np.sin(step*dt)  # Varying wind to battery
-        control[model.var_idx["h_ru"]] = 1.5 + 0.5*np.cos(step*dt)  # Varying thermal discharge
-
-        x = model.discrete_dynamics(x, control, disturbances, dt)
-        if not isinstance(x, (np.ndarray, np.generic)):
-            x = ca.DM(x).full().flatten()
-        control_history.append(control.copy())
-        state_history.append(x)
-
-    state_history = np.array(state_history)
-    control_history = np.array(control_history)
-    
-    print(f"\nSimulation complete!")
-    print("Control history:\n", control_history)
-    print("State history:\n", state_history)
-    # Plot the evolution of states
-    plt.figure(figsize=(6, 6))
-
-    plt.subplot(2, 1, 1)
-    plt.plot(t_vals, state_history[:, 0], marker='o', label='Battery SOC')
-    plt.title("Battery SOC over time")
-    plt.xlabel("Time (hours)")
-    plt.ylabel("SOC (0-1)")
-    plt.grid(True)
-    plt.legend()
-
-    plt.subplot(2, 1, 2)
-    plt.plot(t_vals, state_history[:, 1], marker='s', color='red', label='Thermal Storage')
-    plt.title("Thermal Storage Level over time")
-    plt.xlabel("Time (hours)")
-    plt.ylabel("Thermal Energy (kWh)")
-    plt.grid(True)
-    plt.legend()
-
-    plt.tight_layout()
-    plt.show()
+    print("EnergySystemDynamics module loaded.")

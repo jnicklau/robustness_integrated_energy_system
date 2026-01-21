@@ -131,9 +131,9 @@ def add_storage_dynamics_constraints(opti, X, U, params, N, dt, verbose=True):
         h_ru = u_k[11]  # storage heat to urban
         
         # Current and next states
-        battery_soc_k = X[0, k]
+        battery_level_k = X[0, k]
         thermal_level_k = X[1, k]
-        battery_soc_next = X[0, k+1]
+        battery_level_next = X[0, k+1]
         thermal_level_next = X[1, k+1]
         
         # === Battery Dynamics ===
@@ -143,10 +143,9 @@ def add_storage_dynamics_constraints(opti, X, U, params, N, dt, verbose=True):
         # Discharging power (from battery, accounting for discharge efficiency)
         battery_discharge_power = (e_ru + e_rf + e_rg) / beta_e_d
         
-        # SOC dynamics: ΔE = (charge - discharge) * dt / capacity
-        # Note: SOC is normalized (0-1), so we need to convert power to SOC change
-        soc_change = (battery_charge_power - battery_discharge_power) * dt / R_e_max
-        opti.subject_to(battery_soc_next == battery_soc_k + soc_change)
+        # Battery level dynamics (kWh)
+        battery_change = (battery_charge_power - battery_discharge_power) * dt
+        opti.subject_to(battery_level_next == battery_level_k + battery_change)
         
         # === Thermal Storage Dynamics ===  
         # Charging: foundry waste heat to storage
@@ -186,12 +185,12 @@ def add_state_constraints(opti, X, params, N, verbose=True):
     R_h_max = params["battery"]["R_h_max"]
     
     for k in range(N+1):
-        battery_soc = X[0, k]
-        thermal_level = X[1, k]
+        battery_level = X[0, k]  # Absolute energy in kWh
+        thermal_level = X[1, k]  # Absolute energy in kWh
         
-        # Battery SOC bounds (normalized 0-1)
-        opti.subject_to(battery_soc >= 0.0)
-        opti.subject_to(battery_soc <= 1.0)
+        # Battery energy level bounds (kWh)
+        opti.subject_to(battery_level >= 0.0)
+        opti.subject_to(battery_level <= R_e_max)
         
         # Thermal storage bounds (kWh)
         opti.subject_to(thermal_level >= 0.0)
@@ -243,9 +242,14 @@ def add_power_balance_constraint(opti, u, forecasts, params, time_idx):
     
     # Total generation
     E_wind = forecasts.get('E_wind', 0)
+    # u[6]  # grid to urban
+    # u[7]  # grid to foundry
+    # u[8]  # grid to battery
     generation = E_wind + u[6] + u[7] + u[8]  # wind + grid imports
     
     # Total consumption  
+    # u[5]  # battery to grid
+    # u[13] # wind to grid
     consumption = (forecasts.get('D_eu', 0) + forecasts.get('D_f', 0) + 
                   u[5] + u[13])  # demands + grid exports
     
@@ -254,7 +258,7 @@ def add_power_balance_constraint(opti, u, forecasts, params, time_idx):
     opti.subject_to(ca.fabs(balance_error) <= 1.0)  # 1 kW tolerance
 
 
-def add_all_mpc_constraints(opti, X, U, forecasts, params, N, dt, x0, verbose=False):
+def add_all_mpc_constraints(opti, X, U, forecasts, params, x0, dt:float=1.0, verbose:bool=False):
     """
     Add all constraints for MPC problem
     
@@ -271,6 +275,9 @@ def add_all_mpc_constraints(opti, X, U, forecasts, params, N, dt, x0, verbose=Fa
     """
     # Initial condition
     opti.subject_to(X[:, 0] == x0)
+    
+    # Horizon length from control trajectory
+    N = U.shape[1]  
     
     # Time-step constraints
     for k in range(N):

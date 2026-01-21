@@ -13,7 +13,7 @@ def build_stage_cost_casadi(u, x, forecasts, params: dict, time_idx: int):
     
     Args:
         u: Control vector [14x1] matching var_idx structure
-        x: State vector [2x1] - [battery_soc, thermal_level]
+        x: State vector [2x1] - [battery_level, thermal_level]
         forecasts: Dict with forecasts/disturbances for this timestep:
             - 'E_wind': Wind generation available
             - 'D_eu': Urban electricity demand  
@@ -43,8 +43,8 @@ def build_stage_cost_casadi(u, x, forecasts, params: dict, time_idx: int):
     e_wg = u[13]   # electricity: wind to grid (export)
     
     # Unpack states (only 2 states - no hydrogen!)
-    battery_soc = x[0]
-    thermal_level = x[1]
+    battery_level = x[0]  # Absolute energy in kWh
+    thermal_level = x[1]  # Absolute energy in kWh
     
     # Get prices from forecasts or use means from params
     elec_price = forecasts.get('P_e_g', params['forecasting']['P_e_g']['mean'])
@@ -56,10 +56,10 @@ def build_stage_cost_casadi(u, x, forecasts, params: dict, time_idx: int):
     
     # Grid exports (revenue - negative cost)
     # Assume export price might be lower than import price (typical feed-in tariff)
-    export_price_ratio = 1.0  # 100% of import price
-    grid_export_revenue = -export_price_ratio * elec_price * (e_rg + e_wg)
+    export_price_ratio = params["cost"]["export_price_ratio"]  # 100% of import price
+    grid_export_revenue = export_price_ratio * elec_price * (e_rg + e_wg)
     
-    electricity_cost = grid_import_cost + grid_export_revenue
+    electricity_cost = grid_import_cost 
     
     # === Gas Costs ===
     # Gas for boiler (h_gu)
@@ -98,7 +98,8 @@ def build_stage_cost_casadi(u, x, forecasts, params: dict, time_idx: int):
     
     # === Total Stage Cost ===
     total_cost = (
-        electricity_cost +
+        electricity_cost -
+        grid_export_revenue +
         gas_cost +
         battery_deg_cost +
         urban_elec_penalty +
@@ -120,28 +121,34 @@ def build_terminal_cost_casadi(x, params: dict):
     Returns:
         terminal_cost: Scalar
     """
-    battery_soc = x[0]
-    thermal_level = x[1]
+    battery_level = x[0]  # Absolute energy in kWh
+    thermal_level = x[1]  # Absolute energy in kWh
     
     # Target states (prefer to end with reasonable reserves)
-    soc_target = 0.5  # 50% SOC
-    R_h_max = params['battery']['R_h_max']
-    thermal_target = R_h_max * 0.5  # 50% of max thermal storage
-    
+    battery_target = params['battery']['R_e_target_soc'] * params['battery']['R_e_max']
+    thermal_target = params['battery']['R_h_target_soc'] * params['battery']['R_h_max']
+
     # Penalty weights for terminal state deviation
-    terminal_soc_weight = 100    # €/(SOC unit)^2
-    terminal_thermal_weight = 1  # €/kWh^2
+    # This leads to smoother control actions, avoiding depletion at horizon end.
+    terminal_battery_weight = params['cost']['terminal_battery_weight']     # €/kWh^2
+    terminal_thermal_weight = params['cost']['terminal_thermal_weight']     # €/kWh^2
     
     # Quadratic penalty for deviation from targets
     terminal_cost = (
-        terminal_soc_weight * (battery_soc - soc_target)**2 +
+        terminal_battery_weight * (battery_level - battery_target)**2 +
         terminal_thermal_weight * (thermal_level - thermal_target)**2
     )
 
     return terminal_cost
 
 
-def build_scenario_cost_casadi(U, X, forecasts, params: dict, N):
+def build_scenario_cost_casadi(
+        U, 
+        X, 
+        forecasts: dict, 
+        params: dict, 
+        N:int
+        ) -> ca.SX:
     """
     Build total cost over horizon for one scenario
     
