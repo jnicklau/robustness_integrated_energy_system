@@ -114,7 +114,7 @@ class ForecastGenerator:
             for key in ['E_wind', 'D_eu', 'D_f', 'D_h', 'P_e_g', 'P_h_g']:
                 start_idx = current_time
                 end_idx = min(current_time + self.N_t_pred, len(self.true_data[key]))
-                forecasts[key] = pd.Series(self.true_data[key][start_idx:end_idx])
+                forecasts[key] = pd.Series(self.true_forecast[key][start_idx:end_idx])
         else:
             # Imperfect forecast: sample from distribution
             distributions = create_normal_forecast_distributions(
